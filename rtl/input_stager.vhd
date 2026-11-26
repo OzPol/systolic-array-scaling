@@ -15,7 +15,7 @@ use ieee.numeric_std.all;
 use work.sys_pkg.all;
 
 entity input_stager is
-  generic (P : positive := 2);
+  generic (P : positive := 2; SPLIT_INPUT : boolean := false);
   port (
     clk, rst : in  std_logic;
     run      : in  std_logic;                     -- '1' while the controller is in the RUN state
@@ -28,13 +28,16 @@ entity input_stager is
     b_out    : out word_array_t(0 to P-1);        -- B values handed to the grid
     complete : out std_logic;                     -- '1' = all words for this step are in; grid may advance
     stall    : out std_logic;                     -- '1' = still waiting on words; grid holds
-    got      : out std_logic_vector(0 to 2*P-1)   -- which words have already been accepted (A bits then B bits)
+    got      : out std_logic_vector(0 to 2*P-1);  -- A bits then B bits
+    budget_a : in  unsigned(4 downto 0) := (others => '0');
+    waiting  : out std_logic_vector(0 to 1)        -- A/B still pending after this clock's grants
   );
 end entity input_stager;
 
 architecture rtl of input_stager is
   signal got_q    : std_logic_vector(0 to 2*P-1) := (others => '0');  -- register: words accepted on earlier cycles
   signal take     : std_logic_vector(0 to 2*P-1);                     -- wires: words accepted THIS cycle
+  signal pending : std_logic_vector(0 to 1);
   signal ok_i     : std_logic;                                        -- wire: every needed word is covered
   signal stage_a  : word_array_t(0 to P-1) := (others => (others => '0'));  -- registers holding accepted A words
   signal stage_b  : word_array_t(0 to P-1) := (others => (others => '0'));  -- registers holding accepted B words
@@ -46,30 +49,41 @@ begin
     variable need : std_logic_vector(0 to 2*P-1);  -- A needs followed by B needs
     variable left : integer range 0 to 31;         -- budget remaining this cycle
     variable tk   : std_logic_vector(0 to 2*P-1);
-    variable ok   : std_logic;
+    variable waits : std_logic_vector(0 to 1);
   begin
     need := need_a & need_b;
     left := to_integer(budget);
-    tk   := (others => '0');
-    ok   := '1';
+    if SPLIT_INPUT then
+      left := to_integer(budget_a);
+    end if;
+    tk    := (others => '0');
+    waits := (others => '0');
     for i in 0 to 2*P-1 loop
-      -- A word is pending if it's needed and we haven't accepted it yet.
+      if SPLIT_INPUT and i = P then
+        if budget > budget_a then
+          left := to_integer(budget) - to_integer(budget_a);
+        else
+          left := 0;
+        end if;
+      end if;
       if need(i) = '1' and got_q(i) = '0' then
         if left > 0 then
           tk(i) := '1';         -- accept it, spend one unit of budget
           left  := left - 1;
         else
-          ok := '0';            -- out of budget: step can't finish this cycle
+          waits(i / P) := '1';  -- Operand still pending after all grants
         end if;
       end if;
     end loop;
-    take <= tk;
-    ok_i <= ok;
+    take    <= tk;
+    pending <= waits;
+    ok_i    <= '1' when waits = "00" else '0';
   end process;
 
   complete <= ok_i and run;
   stall    <= (not ok_i) and run;
   got      <= got_q;
+  waiting  <= pending when run = '1' else "00";
 
   -- Words accepted earlier come from the staging registers; the rest bypass.
   -- (A mux per word: use the stored copy if we already took it, else pass the live input straight through.)
@@ -85,6 +99,8 @@ begin
       if rst = '1' then
         got_q <= (others => '0');
       elsif run = '1' then
+        assert not SPLIT_INPUT or (budget_a > 0 and budget_a < budget)
+          report "split input requires positive A and B credits" severity failure;
         if ok_i = '1' then
           got_q <= (others => '0');          -- step done; next step starts empty
         else

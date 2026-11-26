@@ -15,7 +15,7 @@ sys.path.insert(0,str(ROOT))
 from analysis.study import GRID_SIZES, MATRIX_SIZES
 from scripts.run_utils import new_run
 RTL = ['rtl/sys_pkg.vhd','rtl/pe.vhd','rtl/systolic_array.vhd',
-       'rtl/input_stager.vhd','rtl/systolic_top.vhd','constraints/clk_10ns.xdc','scripts/vivado/synth.tcl']
+       'rtl/input_stager.vhd','rtl/result_banks.vhd','rtl/systolic_core.vhd','rtl/systolic_top.vhd','constraints/clk_10ns.xdc','scripts/vivado/synth.tcl']
 
 
 def main():
@@ -24,7 +24,12 @@ def main():
     parser.add_argument('--n', type=int, choices=(8,16), nargs='+', default=MATRIX_SIZES)
     parser.add_argument('--output-root', type=Path, default=None)
     parser.add_argument('--resume', action='store_true', help='skip only completed runs with matching source hashes')
+    parser.add_argument('--research', choices=('register', 'bank-serial', 'bank-p'), nargs='+',
+                        help='run selected result variants on the same experimental top')
+    parser.add_argument('--split-input', action='store_true', help='compile fixed A/B channel credits')
     args = parser.parse_args()
+    if args.split_input and not args.research:
+        parser.error('--split-input requires --research')
     executable = shutil.which('vivado')
     if not executable:
         parser.error('Vivado is not on PATH; source its settings64.sh or use its configured command shell')
@@ -32,8 +37,12 @@ def main():
     commit = subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
     if args.output_root is None:
         args.output_root = new_run()/'vivado'
-    for n,p in ((n,p) for n in args.n for p in args.p):
-        out = args.output_root.resolve()/f'vivado_p{p}_n{n}'
+    variants = dict.fromkeys(args.research or [None])
+    for n, p, mode in ((n, p, r) for n in args.n for p in args.p for r in variants):
+        stem = f'vivado_p{p}_n{n}'
+        if mode:
+            stem += f'_{mode}_{"split" if args.split_input else "shared"}'
+        out = args.output_root.resolve()/stem
         metadata = out/'run.json'
         reports = [out/f'{kind}_{stage}.rpt' for kind in ('util','timing') for stage in ('synth','impl')]
         if out.exists():
@@ -50,6 +59,9 @@ def main():
         metadata.write_text(json.dumps(manifest,indent=2)+'\n')
         command=[executable,'-mode','batch','-nojournal','-nolog','-source','scripts/vivado/synth.tcl',
                  '-tclargs',str(p),str(n),out.as_posix()]
+        if mode:
+            command.extend([mode, str(args.split_input).lower()])
+            manifest.update(result_mode=mode, split_input=args.split_input)
         manifest['command']=command
         metadata.write_text(json.dumps(manifest,indent=2)+'\n')
         started=time.monotonic()

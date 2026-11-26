@@ -16,12 +16,12 @@ sys.path.insert(0,str(ROOT))
 from analysis.study import CORE
 from scripts.run_utils import new_run
 SOURCES = ['rtl/sys_pkg.vhd', 'rtl/pe.vhd', 'rtl/systolic_array.vhd',
-           'rtl/input_stager.vhd', 'rtl/systolic_top.vhd', 'tb/tb_systolic.vhd']
+           'rtl/input_stager.vhd', 'rtl/result_banks.vhd', 'rtl/systolic_core.vhd', 'rtl/systolic_top.vhd', 'tb/tb_systolic.vhd']
 HEADER = 'P,N,B,case,pass,compute,total,stall,adv,cap,macs\n'
 
 
-def run(command, log=None):
-    proc = subprocess.run([str(x) for x in command], cwd=ROOT, text=True,
+def run(command, log=None, cwd=ROOT):
+    proc = subprocess.run([str(x) for x in command], cwd=cwd, text=True,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if log:
         Path(log).write_text(proc.stdout)

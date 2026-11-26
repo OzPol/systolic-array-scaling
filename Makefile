@@ -1,7 +1,7 @@
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 SIM ?= ghdl
 
-.PHONY: setup vectors unit rtl sweep analysis visualization check study publish
+.PHONY: setup vectors unit rtl sweep analysis visualization check study publish research research-quick research-model
 setup:
 	bash scripts/bootstrap.sh
 vectors:
@@ -22,3 +22,10 @@ study:
 	$(PYTHON) scripts/experiment.py --measure
 publish:
 	$(PYTHON) scripts/experiment.py --publish
+
+research:
+	$(PYTHON) -m research.run --sim $(SIM)
+research-quick:
+	$(PYTHON) -m research.run --sim $(SIM) --quick
+research-model:
+	$(PYTHON) -m research.run --model-only

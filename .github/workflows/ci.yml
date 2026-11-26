@@ -2,7 +2,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, 'oz-*']
+    branches: [main, 'oz-*', future-research]
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,6 +33,8 @@ jobs:
           python --version
       - name: Verify vectors, Python tests, RTL units, full sweep, and plots
         run: make check PYTHON=python
+      - name: Run output-stationary research sweep
+        run: make research PYTHON=python
       - name: Check replay controls and layout
         run: python scripts/test_replay.py
       - name: Retain measurements, logs, and analysis

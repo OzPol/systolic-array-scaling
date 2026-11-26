@@ -1,0 +1,30 @@
+{
+  "rtl": {
+    "readouts": ["register", "bank-serial", "bank-p"],
+    "channels": ["shared", "balanced", "a-quarter", "b-quarter"],
+    "backpressure": {"readout": "bank-p", "channel": "shared", "period": 4}
+  },
+  "model": {
+    "grid": 8,
+    "budgets": [4, 8, 16],
+    "partial_sum_ports": 8,
+    "readout_lanes": 8,
+    "workloads": [
+      {"name": "square-8", "m": 8, "k": 8, "n": 8},
+      {"name": "square-16", "m": 16, "k": 16, "n": 16},
+      {"name": "square-32", "m": 32, "k": 32, "n": 32},
+      {"name": "square-64", "m": 64, "k": 64, "n": 64},
+      {"name": "square-128", "m": 128, "k": 128, "n": 128},
+      {"name": "square-256", "m": 256, "k": 256, "n": 256},
+      {"name": "square-512", "m": 512, "k": 512, "n": 512},
+      {"name": "decode-projection", "m": 1, "k": 512, "n": 512},
+      {"name": "prefill-projection", "m": 128, "k": 512, "n": 512},
+      {"name": "resnet-56x56-conv3x3", "m": 3136, "k": 576, "n": 64},
+      {"name": "mobilenet-56x56-pointwise", "m": 3136, "k": 144, "n": 24},
+      {"name": "attention-qkt", "m": 128, "k": 64, "n": 128},
+      {"name": "attention-av", "m": 128, "k": 128, "n": 64},
+      {"name": "ffn-expand", "m": 128, "k": 512, "n": 2048},
+      {"name": "fringe", "m": 17, "k": 33, "n": 6}
+    ]
+  }
+}

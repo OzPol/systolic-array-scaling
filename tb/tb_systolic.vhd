@@ -1,6 +1,6 @@
 -- Self-checking testbench. One run = one (P, N, B) configuration over every case in VEC_FILE.
 -- Checks per case:
---   * every serial output word equals the independent software reference (full 36 bits)
+--   * every output word equals the independent software reference (full 36 bits)
 --   * words arrive in order, exactly N*N of them
 --   * useful MAC events (observed on mac_fire) == N^3
 --   * DUT cycle counters match closed-form expectations derived from P, N, B
@@ -23,7 +23,12 @@ entity tb_systolic is
     VEC_FILE    : string   := "tb/vectors/vec_n08.txt";
     RESULT_FILE : string   := "results/raw/sim_results.csv";
     TRACE_FILE  : string   := "";
-    TRACE_CASE  : natural  := 5
+    TRACE_CASE  : natural  := 5;
+    BANKED      : boolean  := false;
+    LANES       : positive := 1;
+    B_A         : natural  := 0;
+    SINK_PERIOD : natural  := 0;
+    TELEMETRY   : boolean  := false
   );
 end entity tb_systolic;
 
@@ -46,7 +51,9 @@ architecture sim of tb_systolic is
   signal a_data, b_data     : word_array_t(0 to P-1) := (others => (others => '0'));
   signal out_valid, done    : std_logic;
   signal out_idx            : unsigned(8 downto 0);
-  signal out_data           : acc_t;
+  signal out_group          : acc_array_t(0 to LANES-1);
+  signal readout, sink_ready : std_logic;
+  signal input_wait          : std_logic_vector(0 to 1);
   signal cnt_compute, cnt_total, cnt_stall, cnt_adv, cnt_cap : unsigned(31 downto 0);
   signal mac_fire           : std_logic_vector(0 to P*P-1);
 
@@ -57,19 +64,24 @@ architecture sim of tb_systolic is
   signal macs, out_words, out_errs, idx_errs : integer := 0;
   -- Observe interface clocks independently of the DUT's counters and formulas.
   signal observed_compute, observed_total : integer := 0;
+  signal observed_prime, observed_block, sink_tick : natural := 0;
+  signal observed_wait_a, observed_wait_b : natural := 0;
+  signal held : boolean := false;
+  signal held_idx : unsigned(out_idx'range);
+  signal held_data : acc_array_t(out_group'range);
   signal active : boolean := false;
 
   -- Functions below compute the EXPECTED cycle counts from P, N, B, so the testbench
   -- can check the DUT's counters against an independent formula.
 
-  -- Words in boundary step t (A words + B words)
-  function step_words(t : integer) return integer is
+  -- Words requested from one operand at boundary step t.
+  function operand_words(t : integer) return integer is
     variable cnt : integer := 0;
   begin
     for r in 0 to P-1 loop
       if t >= r and t < N + r then cnt := cnt + 1; end if;
     end loop;
-    return 2 * cnt;
+    return cnt;
   end function;
 
   -- Expected budget-stall cycles for the whole product
@@ -78,8 +90,13 @@ architecture sim of tb_systolic is
     variable w : integer;
   begin
     for t in 0 to T_STEPS - 1 loop
-      w := step_words(t);
-      if w > B then s := s + (w + B - 1) / B - 1; end if;
+      w := operand_words(t);
+      if B_A = 0 then
+        s := s + maximum(0, (2*w + B - 1) / B - 1);
+      else
+        s := s + maximum(0, (w + minimum(B_A, B - B_A) - 1)
+                                      / minimum(B_A, B - B_A) - 1);
+      end if;
     end loop;
     return s * NT * NT;
   end function;
@@ -88,8 +105,17 @@ architecture sim of tb_systolic is
   constant EXP_ADV     : integer := NT * NT * T_STEPS;             -- every tile takes T_STEPS advancing cycles
   constant EXP_CAP     : integer := NT * NT;                       -- one capture cycle per tile
   constant EXP_COMPUTE : integer := EXP_ADV + EXP_STALL + EXP_CAP;
-  constant EXP_TOTAL   : integer := EXP_COMPUTE + N * N;           -- plus serial readout of N*N words
+  constant EXP_BEATS   : natural := N*N / LANES;
+  constant EXP_PRIME   : natural := boolean'pos(BANKED);
+  constant EXP_BLOCK   : natural := (EXP_BEATS - 1) / maximum(1, SINK_PERIOD - 1)
+                                   * boolean'pos(SINK_PERIOD > 0);
+  constant EXP_TOTAL   : integer := EXP_COMPUTE + EXP_PRIME + EXP_BEATS + EXP_BLOCK;
 begin
+  assert B_A < B report "positive B credit required" severity failure;
+  assert SINK_PERIOD = 0 or (BANKED and SINK_PERIOD > 1)
+    report "periodic sink backpressure requires banking and a period of at least 2" severity failure;
+  sink_ready <= '0' when SINK_PERIOD > 0 and sink_tick mod maximum(1, SINK_PERIOD)
+                          = SINK_PERIOD - 1 else '1';
   clk <= not clk after 5 ns;  -- 10 ns period (simulation-only: generates the clock)
 
   -- Optional real per-edge activity trace. Snapshot fire/request signals BEFORE the
@@ -138,16 +164,36 @@ begin
   end process;
 
   -- Device under test: the whole design.
-  u_dut : entity work.systolic_top
-    generic map (P => P, N => N, INSTR => true)
-    port map (
-      clk => clk, rst => rst, start => start, budget => budget,
-      step_t => step_t, tile_row => tile_row, tile_col => tile_col,
-      a_need => a_need, b_need => b_need, stage_got => stage_got,
-      a_data => a_data, b_data => b_data,
-      out_valid => out_valid, out_idx => out_idx, out_data => out_data, done => done,
-      cnt_compute => cnt_compute, cnt_total => cnt_total, cnt_stall => cnt_stall,
-      cnt_adv => cnt_adv, cnt_cap => cnt_cap, mac_fire => mac_fire);
+  baseline_dut : if not TELEMETRY generate
+    u_dut : entity work.systolic_top
+      generic map (P => P, N => N, INSTR => true)
+      port map (
+        clk => clk, rst => rst, start => start, budget => budget,
+        step_t => step_t, tile_row => tile_row, tile_col => tile_col,
+        a_need => a_need, b_need => b_need, stage_got => stage_got,
+        a_data => a_data, b_data => b_data,
+        out_valid => out_valid, out_idx => out_idx, out_data => out_group(0), done => done,
+        cnt_compute => cnt_compute, cnt_total => cnt_total, cnt_stall => cnt_stall,
+        cnt_adv => cnt_adv, cnt_cap => cnt_cap, mac_fire => mac_fire);
+    readout <= out_valid;
+    input_wait <= "00";
+  end generate;
+
+  research_dut : if TELEMETRY generate
+    u_dut : entity work.systolic_core
+      generic map (P => P, N => N, INSTR => true, BANKED_RESULTS => BANKED,
+                   LANES => LANES, SPLIT_INPUT => B_A > 0)
+      port map (
+        clk => clk, rst => rst, start => start, budget => budget,
+        step_t => step_t, tile_row => tile_row, tile_col => tile_col,
+        a_need => a_need, b_need => b_need, stage_got => stage_got,
+        a_data => a_data, b_data => b_data,
+        out_valid => out_valid, out_idx => out_idx, out_data => open, done => done,
+        out_ready => sink_ready, out_group => out_group, readout_active => readout,
+        budget_a => to_unsigned(B_A, 5), input_wait => input_wait,
+        cnt_compute => cnt_compute, cnt_total => cnt_total, cnt_stall => cnt_stall,
+        cnt_adv => cnt_adv, cnt_cap => cnt_cap, mac_fire => mac_fire);
+  end generate;
 
   -- Operand driver (combinational on DUT step/tile outputs)
   drive : process (all)
@@ -171,21 +217,29 @@ begin
     end loop;
   end process;
 
-  -- Event monitor: independent MAC count and serial-output checking
+  -- Count observed edges and check the ordered ready/valid stream.
   monitor : process (clk)
-    variable inc : integer;
+    variable inc, mismatches, idx : integer;
   begin
     if rising_edge(clk) then
       if start = '1' then
         macs <= 0; out_words <= 0; out_errs <= 0; idx_errs <= 0;
         observed_compute <= 0; observed_total <= 0; active <= true;
+        observed_prime <= 0; observed_block <= 0; sink_tick <= 0;
+        observed_wait_a <= 0; observed_wait_b <= 0; held <= false;
       else
         if active then
           if done = '1' then
             active <= false;
           else
             observed_total <= observed_total + 1;
-            if out_valid = '0' then observed_compute <= observed_compute + 1; end if;
+            if readout = '0' then
+              observed_compute <= observed_compute + 1;
+            elsif out_valid = '0' then
+              observed_prime <= observed_prime + 1;
+            end if;
+            if input_wait(0) = '1' then observed_wait_a <= observed_wait_a + 1; end if;
+            if input_wait(1) = '1' then observed_wait_b <= observed_wait_b + 1; end if;
           end if;
         end if;
         inc := 0;
@@ -193,10 +247,28 @@ begin
           if mac_fire(i) = '1' then inc := inc + 1; end if;
         end loop;
         macs <= macs + inc;
+        if held then
+          assert out_valid = '1' and out_idx = held_idx and out_group = held_data
+            report "output changed while the sink was blocked" severity error;
+        end if;
+        held <= out_valid = '1' and sink_ready = '0';
         if out_valid = '1' then
-          if to_integer(out_idx) /= out_words then idx_errs <= idx_errs + 1; end if;
-          if out_data /= mat_c(to_integer(out_idx)) then out_errs <= out_errs + 1; end if;
-          out_words <= out_words + 1;
+          sink_tick <= sink_tick + 1;
+          if sink_ready = '1' then
+            idx := to_integer(out_idx);
+            assert idx <= N*N - LANES report "output index outside the matrix" severity failure;
+            if idx /= out_words then idx_errs <= idx_errs + 1; end if;
+            mismatches := 0;
+            for lane in 0 to LANES-1 loop
+              if out_group(lane) /= mat_c(idx + lane) then mismatches := mismatches + 1; end if;
+            end loop;
+            out_errs <= out_errs + mismatches;
+            out_words <= out_words + LANES;
+          else
+            observed_block <= observed_block + 1;
+            held_idx <= out_idx;
+            held_data <= out_group;
+          end if;
         end if;
       end if;
     end if;
@@ -269,6 +341,8 @@ begin
       check(macs = N*N*N,    "case " & integer'image(cs) & ": useful MACs " & integer'image(macs) & " /= N^3");
       check(observed_compute = to_integer(cnt_compute), "compute counter disagrees with interface clock count");
       check(observed_total = to_integer(cnt_total), "total counter disagrees with interface clock count");
+      check(observed_prime = EXP_PRIME, "unexpected output priming clocks");
+      check(observed_block = EXP_BLOCK, "unexpected sink wait clocks");
       check(to_integer(cnt_stall)   = EXP_STALL,   "case " & integer'image(cs) & ": stall cycles " & integer'image(to_integer(cnt_stall)) & " expected " & integer'image(EXP_STALL));
       check(to_integer(cnt_adv)     = EXP_ADV,     "case " & integer'image(cs) & ": advance cycles " & integer'image(to_integer(cnt_adv)) & " expected " & integer'image(EXP_ADV));
       check(to_integer(cnt_cap)     = EXP_CAP,     "case " & integer'image(cs) & ": capture cycles " & integer'image(to_integer(cnt_cap)) & " expected " & integer'image(EXP_CAP));
@@ -283,6 +357,10 @@ begin
                integer'image(to_integer(cnt_compute)) & "," & integer'image(to_integer(cnt_total)) & "," &
                integer'image(to_integer(cnt_stall)) & "," & integer'image(to_integer(cnt_adv)) & "," &
                integer'image(to_integer(cnt_cap)) & "," & integer'image(macs));
+      if TELEMETRY then
+        write(l, "," & integer'image(observed_wait_a) & "," & integer'image(observed_wait_b) &
+                 "," & integer'image(observed_prime) & "," & integer'image(observed_block));
+      end if;
       writeline(rf, l);
       file_close(rf);
     end loop;

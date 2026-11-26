@@ -18,6 +18,7 @@ package sys_pkg is
   -- (e.g. word_array_t(0 to P-1)), so the same type works for any array size P.
   type word_array_t is array (natural range <>) of word_t;                       -- 1-D list of inputs
   type word_2d_t    is array (natural range <>, natural range <>) of word_t;     -- 2-D grid of inputs (wires between PEs)
+  type acc_array_t  is array (natural range <>) of acc_t;
   type acc_2d_t     is array (natural range <>, natural range <>) of acc_t;      -- 2-D grid of results (one per PE)
   type bit_2d_t     is array (natural range <>, natural range <>) of std_logic;  -- 2-D grid of single bits (valid / fire flags)
 end package sys_pkg;
