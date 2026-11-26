@@ -1,0 +1,172 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{amsmath,amssymb,booktabs,graphicx}
+\usepackage{cite}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\ResearchPath}{../../results/research}
+\input{\ResearchPath/research-numbers.tex}
+\hypersetup{pdftitle={Separating Operand Supply and Result Delivery in FPGA Systolic GEMM},
+  pdfauthor={Ozlem Polat, Thomas Martin, Keith Kamer}}
+\title{Separating Operand Supply and Result Delivery in FPGA Systolic GEMM}
+\author{\IEEEauthorblockN{Ozlem Polat, Thomas Martin, and Keith Kamer}
+  \IEEEauthorblockA{University of Florida}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A systolic accelerator's compute latency can scale faster than its complete-product latency when the result interface serializes all outputs. We evaluate operand-channel partitioning and result delivery in an output-stationary VHDL matrix multiplier using a paired sweep of \ResearchConfigurations{} configurations and \ResearchCases{} exact numerical cases. The design uses signed 16-bit operands, 36-bit accumulators, and square grids from \(2\times2\) to \(8\times8\). For an order-16 product on the \(8\times8\) grid with a shared input budget of 16 words per clock, eight-lane banked readout reduces latency from \RegisterTotal{} to \ParallelTotal{} clocks while compute remains at \ResearchCompute{} clocks. A one-lane banked control takes 381 clocks. For symmetric requests, equal fixed credits match shared-channel compute latency. A 1:3 split increases compute latency from 304 to 544 clocks at four words per clock. Independent cycle predictions match the observed RTL counters to the clock. Rectangular analytical schedules quantify preload, partial-sum traffic, and idealized wavefront overlap to select subsequent hardware comparisons. New latency measurements cover the RTL result boundary. The routed area and timing evidence covers the archived register-store designs.
+\end{abstract}
+
+\begin{IEEEkeywords}
+systolic arrays, FPGA, GEMM, output stationary, banked readout, bandwidth partitioning
+\end{IEEEkeywords}
+
+\section{Introduction}
+Systolic matrix multipliers reuse streamed operands across a regular grid of processing elements (PEs)~\cite{kungleiserson,kung}. A larger grid increases peak MAC capacity and can increase instantaneous operand demand. For small complete products, the complete execution schedule also includes grid fill, drain, tile capture, and delivery of the resulting matrix. Measurements restricted to compute therefore leave out a potentially dominant part of accelerator latency.
+
+The course study~\cite{course} measures these effects for grids of side \(P\in\{2,4,8\}\), square matrix orders \(N\in\{8,16\}\), and a combined operand budget \(B\in\{4,8,16\}\) 16-bit words per clock. At \(N=16\) and \(B=16\), the largest grid takes 124 compute and 256 serial readout clocks. The number of output tiles is \((N/P)^2\), giving 64, 16, and 4 tiles as the grid grows. At \(B=4\), the \(8\times8\) grid incurs 180 input holds and compute takes 304 clocks.
+
+We test two coupled design questions. First, how much of the result-delivery penalty comes from the storage organization and how much comes from interface width? Second, how does a fixed allocation of the same total input capacity change compute time and operand-specific waiting? We implement a synchronous banked store with one- and \(P\)-lane readout, and a stager with shared or fixed per-operand credits. Each architecture uses the same output-stationary (OS) compute schedule. We also derive rectangular schedules for weight-stationary (WS), input-stationary (IS), and ideal tagged OS overlap, with separate accounting for preload and partial sums.
+
+\section{Related Work}
+\textit{Systolic systems.} The first TPU study characterizes the delivery and arithmetic resources of a deployed matrix accelerator~\cite{tpu}. TPU v4 adds a system-scale configurable interconnect and workload-specific embedding hardware~\cite{tpuv4}. Gemmini ties generator choices to a host, memory hierarchy, and software stack~\cite{gemmini}. Scale-out Systolic Arrays varies array granularity, interconnect, and tiling~\cite{sosa}. We hold the PE and useful work fixed within each comparison and measure supply and delivery costs at the accelerator boundary.
+
+\textit{Mapping and estimation.} SCALE-Sim exposes shape, dataflow, and storage parameters. Its third generation models memory, sparsity, and multiple cores~\cite{scale,scale3}. Timeloop, MAESTRO, ZigZag, and Interstellar formalize reuse, schedules, occupancy, and architectural cost~\cite{timeloop,maestro,zigzag,interstellar}. Eyeriss uses row-stationary (RS) mapping to combine activation, weight, and partial-sum reuse in convolution~\cite{eyeriss}. FlexFlow and MAERI use configurable compute mappings or interconnect to handle layers with different parallelism~\cite{flexflow,maeri}. These approaches motivate comparing dataflows at fixed traffic and capacity assumptions.
+
+\textit{FPGA and sparse designs.} AutoSA and SuSy generate systolic designs from higher-level schedules~\cite{autosa,susy}. FINN and hls4ml illustrate precision and data-path specialization for FPGA inference~\cite{finn,hls4ml}. SIGMA uses flexible distribution and reduction for irregular GEMM, SparTen addresses sparsity and load imbalance, and S2TA exploits bounded structured sparsity~\cite{sigma,sparten,s2ta}. These works motivate a staged comparison that accounts for control and metadata cost and distinguishes dense-equivalent work from actual work.
+
+\section{RTL Architecture}
+\subsection{Common compute and input policies}
+The accelerator computes \(C=AB\), with \(A\) of dimension \(M\times K\) and \(B\) of dimension \(K\times N\). The RTL cases use \(M=K=N\). Each PE forwards \(A\) right and \(B\) down through registers and retains its signed sum locally. For local row \(i\), column \(j\), and inner index \(k\), the boundary injects the matching operands at enabled steps \(k+i\) and \(k+j\). They reach PE \((i,j)\) at step \(k+i+j\).
+
+Let \(d_A(t)\) and \(d_B(t)\) be the counts needed on enabled step \(t\). The stager latches words across physical clocks, bypasses the newly granted words on the completing clock, and advances the whole grid when the step is complete. Shared mode grants A requests before B requests from a combined pool. Fixed split mode grants up to \(B_A\) and \(B_B\) independently, with \(B_A+B_B=B\). The per-step physical costs are
+\begin{align}
+g_{\mathrm{sh}}(a,b)&=\max\{1,\lceil(a+b)/B\rceil\},\\
+g_{\mathrm{sp}}(a,b)&=\max\{1,\lceil a/B_A\rceil,\lceil b/B_B\rceil\}.
+\end{align}
+An input hold is a clock before the last grant of a step. The wait flags \(W_A\) and \(W_B\) count clocks on which the respective operand still has a pending request after the current grants. A clock can contribute to both flags. With equal requests and even \(B\), the balanced split has \(\lceil d_A/(B/2)\rceil=\lceil(d_A+d_B)/B\rceil\). A pooled controller can issue the combined grants of both split channels, so \(g_{\mathrm{sh}}\le g_{\mathrm{sp}}\) at the same aggregate rate. This comparison concerns count-limited staging. Independent physical channels can differ in clock rate, arbitration, queueing, and wiring.
+
+\subsection{Result storage and readout}
+The register control writes \(P^2\) results at capture and presents a serial row-major stream after the last tile. The banked store assigns one bank to each local tile row. Within a bank, address \(u\lceil N/P\rceil+v\) indexes output tile \((u,v)\), and a word packs its \(P\) results for that row. A capture writes one packed row to every bank on the same clock. Each bank has one synchronous read port, a write port, and a block-memory inference hint. The implemented primitive mix depends on depth, width, and synthesis. UltraScale+ block memory and UltraRAM port geometry constrain the eventual layouts~\cite{memguide,k26}.
+
+Both bank modes prime a synchronous read and prefetch the next packed row on the acceptance of the current row's final beat. With an \(L\)-lane interface, each accepted beat conveys \(L\) adjacent result words and the global index of the first. The row and index remain stable while the sink deasserts ready. The experiment uses \(L\in\{1,P\}\). The controller enters the done state on the last handshake, permitting another product without a reset. Compute and readout execute in separate phases.
+
+\section{Analytical Schedules}
+\subsection{Rectangular output-stationary schedules}
+For a tile with \(m\le P\) rows and \(n\le P\) columns, model active fringes with
+\begin{align}
+d_A(t)&=\sum_{i=0}^{m-1}\mathbf{1}_{0\le t-i<K},&
+d_B(t)&=\sum_{j=0}^{n-1}\mathbf{1}_{0\le t-j<K}.
+\end{align}
+Each tile advances \(T=K+m+n-2\) times, captures once, and uses \(K(m+n)\) boundary words. Full tiles and fringe tiles both contribute to
+\begin{equation}
+ C_c=\sum_{\mathrm{tiles}}\left(1+\sum_{t=0}^{T-1}g\bigl(d_A(t),d_B(t)\bigr)\right).
+ \label{eq:os}
+\end{equation}
+For the square RTL cases \(T=N+2P-2\). Compute is \(Q N+Q(2P-2)+Q+S\), with \(Q=(N/P)^2\) and \(S\) the input holds. This expression counts capacity consumed by wavefront skew. PEs perform useful work during some of the same advancing clocks.
+
+In the ideal overlap schedule, full tiles launch \(K\) enabled clocks apart and use two tagged accumulator contexts. For \(K\ge 2P-1\), the previous tile's capture can complete before that context's next reuse if the store services capture independently. The advances combine into \(QK+2P-2\) clocks before budget holds and one terminal capture. This retains the initial and final skew. At full supply, \(P=8\) and \(N=16\) give \(C_c=79\) and useful utilization \(64/79=81.0\%\) under these assumptions. Implementation requires aligned tile tags on both operands, per-context clear and capture, and a bounded result queue with ready/valid checks.
+
+\subsection{Stationary operand schedules}
+WS maps a reduction block of depth \(q\le P\) to the PE rows and \(n\le P\) output columns to the PE columns. The block preloads \(qn\) weights at an explicit rate \(B_{\mathrm{pre}}\), requiring \(\lceil qn/B_{\mathrm{pre}}\rceil\) clocks. For one output stripe, activations for all \(M\) output rows stream through each reduction block, entering the reduction row \(i\) at step \(x+i\) for output row \(x\). A wide partial sum propagates down the reduction dimension. The block spans \(M+q+n-2\) advancing clocks. Its last active reduction row starts emitting after \(q-1\) steps. If \(K>P\), each intermediate block writes one scratchpad partial per output. Blocks after the first read the previous partial. The final block writes the result to the output store.
+
+Let \(w(t)\) count active streaming input lanes and \(v(t)\) count active output columns on step \(t\). Let \(h\) be the number of scratchpad transfers per output on this block, with zero for a single block, one for the first or last of multiple blocks, and two for intermediate blocks. A combined scratchpad capacity \(R_s\) measured in accumulator words per clock gives
+\begin{align}
+ C_{c,\mathrm{WS}}&=
+ \sum_{\mathrm{blocks}}\left(
+ \left\lceil\frac{qn}{B_{\mathrm{pre}}}\right\rceil
+ +\sum_t \gamma(t)\right),\\
+ \gamma(t)&=\max\left\{1,\left\lceil\frac{w(t)}{B_{\mathrm{act}}}\right\rceil,
+                         \left\lceil\frac{h v(t)}{R_s}\right\rceil\right\}.
+ \label{eq:ws}
+\end{align}
+Here \(B_{\mathrm{pre}}\) is the weight-side credit and \(B_{\mathrm{act}}\) is the activation-side credit. In shared mode each phase uses \(B\). The schedule assumes separate accumulator ports, direct scatter for weight preload, and a sink that accepts final writes on their producing step. IS exchanges the operands, output axes, and channel credits. RS relies on convolution-specific row reuse, and a configurable design adds routing and control cost to each supported mapping. Both enter the testbed specification as explicit mappings with separate resource measurements.
+
+\section{Evaluation Method}
+\subsection{Paired simulation and provenance}
+Every original \((N,P,B)\) combination runs three readout modes under four input policies (pooled, 1:1, 1:3, and 3:1). A thirteenth profile pairs pooled input and \(P\)-lane banked readout with a sink that blocks every fourth valid-presentation clock. The eight vectors include zeros, identity, signed extremes, mixed signs, and three seeded random products. The monitor checks every signed result against the software vector, in-order acceptance, stable data under backpressure, observed useful MACs, and completion. It checks observed physical cycle counts against the independent Python model, including advance, hold, capture, operand waits, readout priming, and sink blocks. Metrics are deterministic across the eight dense cases.
+
+The measured latency interval starts on the first compute edge after start and ends on the last result handshake. If \(I\) is the synchronous read-prime count and \(D\) the sink block count, then
+\begin{equation}
+ C_t=C_c+I+\left\lceil MN/L\right\rceil+D .
+\end{equation}
+Useful utilization is \(U=MKN/(P^2 C_c)\). Speedups \(S_c\) and \(S_t\) use the corresponding compute or total cycles of the \(2\times2\) grid with the same workload and interface mode. Compute scaling efficiency is \(S_c/(P^2/4)\). The harness records source revisions and SHA-256 digests for the experiment profile, inputs, RTL and model sources, and outputs. Each configuration also carries a digest tied to its vector set and simulator.
+
+\subsection{Workload scope}
+The model covers square orders 8 through 512, an asymmetric fringe, and decode and prefill projections. Other shapes come from ResNet, MobileNetV2, and transformer attention and feed-forward layers~\cite{resnet,mobilenet,attention}. For example, the decode projection uses \((M,K,N)=(1,512,512)\) and prefill uses \((128,512,512)\). The ResNet example flattens a \(56\times56\) spatial map with a \(3\times3\), 64-channel reduction into \((3136,576,64)\). The MobileNetV2 example isolates a pointwise projection \((3136,144,24)\). Depthwise stages require a grouped schedule or a direct convolution kernel, and the evaluation accounts for \texttt{im2col} materialization when it occurs. Model CSVs identify workload parameters, input traffic, partial-sum traffic, and predicted cycles. RTL verification covers the square cases with \(N\le16\).
+
+\section{Results}
+\subsection{Widening the result stream removes the dominant cost}
+Table~\ref{tab:readout} gives observed totals for both ends of the shared-budget sweep. One-lane banking adds one clock across these cases because the number of transfers is unchanged and a synchronous read requires priming. Parallel banking reduces the number of transfers to \(N^2/P\). Compute takes the same number of clocks under all three readout modes. At \(P=8,B=16\), total latency falls by \ParallelReduction{}\%, from \RegisterTotal{} to \ParallelTotal{} clocks. With periodic backpressure, the same 32 output beats incur 10 blocked clocks and the total becomes \ParallelBlocked{}. Figure~\ref{fig:latency} shows that the input-limited case benefits from the same absolute reduction while the remaining input holds limit its relative gain.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{3.5pt}
+\caption{Measured order-16 latency in clocks. Bank \(P\) uses \(P\) output lanes.}
+\label{tab:readout}
+\input{\ResearchPath/readout-table.tex}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{\ResearchPath/research-latency.pdf}
+\caption{Measured \(P=8,N=16\) latency. At each budget, bars show registers with serial readout, banks with serial readout, and banks with eight-lane readout from left to right. Readout includes synchronous priming where present.}
+\label{fig:latency}
+\end{figure}
+
+At full supply across the \(2\times2\) and \(8\times8\) grids, compute speedup is \(1216/124=9.806\). The corresponding complete-product speedup is \BaselineScaling{} with the original interface and \ParallelScaling{} across the two parallel banked modes. Each baseline uses its matching design family. The comparison measures an interface-width scaling policy in which the \(8\times8\) grid supplies more output lanes than the \(2\times2\) grid.
+
+\subsection{Fixed splits redistribute waiting and can slow compute}
+Table~\ref{tab:channel} gives observed per-operand waits for \(P=8,N=16\). At \(B=4\), pooled A-first grants generate 60 A-pending clocks and 180 B-pending clocks. A balanced split changes the distribution to 180 for each operand while total holds remain 180. With \(B_A=1,B_B=3\), shared-budget compute latency of 304 clocks grows to 544 clocks. The 3:1 split reverses the operand-specific waits at the same compute latency. At \(B=16\), even though the total nominal budget equals peak request count, a 4:12 split produces 60 holds. The bottleneck is the minimum allocation relative to demand. At each split, the readout comparison still holds compute constant, so the effect on total latency is additive in the current controller.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\caption{Measured compute and operand waits, \(P=8,N=16\). Wait flags overlap in time.}
+\label{tab:channel}
+\input{\ResearchPath/channel-table.tex}
+\end{table}
+
+\subsection{Historical FPGA evidence}
+The archived out-of-context (OOC) Vivado builds target \texttt{xck26-sfvc784-2LV-c} with a 10 ns internal clock constraint and instrumentation disabled~\cite{course}. For \(N=16\), the \(P=2,4,8\) implementations use 7,260, 11,488, and 8,166 LUTs, respectively, with 9,437, 9,505, and 10,211 FFs and zero BRAM tiles. Setup slack is \(+3.955,+3.786,+2.176\) ns, respectively. The result store has 9,216 useful bits, and the routed evidence supports FF mapping for the original store. The LUT peak and slack trend describe the whole implementations. Attribution to the store's write muxes or a global-enable critical path requires hierarchical utilization and path data from controlled builds. For the new banks, physical block inference, residual logic, timing, power, and usable board throughput remain open measurements.
+
+\subsection{Modeled dataflow crossovers}
+Table~\ref{tab:model} summarizes predictions at \(P=8\) with eight scratchpad word transfers per clock. For the square-16 workload, WS and IS have 512 partial-store word transfers, and low shared bandwidth makes the modeled stationary-operand schedules faster than OS. At full supply the preload and partial-sum costs offset their operand reuse advantage for this shape. For decode, a small \(M\) limits reuse of preloaded weights, and stationarizing the smaller activation operand reduces preload. The conclusion depends on whether weights persist across invocations and on where partial sums reside. The ideal overlap model has a reduced compute schedule at both budgets, but input holds for the square-16 case rise from 180 to 189 at \(B=4\) because adjacent tile wavefronts expose more simultaneous demand. These are predictions for the specified schedules. The measured RTL comparison covers the unoverlapped OS variants.
+
+\begin{table}[t]
+\centering\small
+\setlength{\tabcolsep}{3pt}
+\caption{Predicted compute clocks with shared operand service. OS overlap applies to full tiles with \(K\ge 2P-1\).}
+\label{tab:model}
+\input{\ResearchPath/model-table.tex}
+\end{table}
+
+\section{System-Level Evaluation Protocol}
+The following protocol defines comparisons for board integration, alternate dataflows, and precision. The reported experiments comprise the paired RTL sweep, the analytical schedules, and the archived OOC evidence.
+\subsection{Memory system and traffic}
+The OOC ablation compares the register, banked serial, and banked parallel modes with the same top, part, implementation settings, and clock constraints. It records BRAM/URAM occupancy, per-bank useful depth, LUT/FF overhead, and routed critical paths. Each \(P=8,N=16\) bank holds only four words of 288 bits each. Direct wide banking can have low physical-memory occupancy. A separate design point writes a captured tile through a narrow scratchpad interface and accounts for capture serialization, storing the tile in a queue when adjacent compute activity overlaps.
+
+The system integration uses a PS-to-PL control path, AXI DMA for transport, and operand and result buffers with ready/valid flow control~\cite{axi,zynq}. Byte widths and packing define the sustained rates. On a 128-bit stream, an independently aligned \(8\times36\)-bit result group requires three beats. Densely packing an entire \(16\times16\) result requires 72 payload beats. Record burst lengths of 4, 16, and 64, outstanding transactions, byte enables, alignment, and any contention from another master. Match the host buffer layout and cache maintenance to the selected HP or HPC interface. Feed measured arrival and stall distributions into the model, and use a DRAM simulator such as Ramulator 2.0 for sensitivity to memory scheduling~\cite{ramulator}.
+
+Double buffering permits transfer and computation to run concurrently when the bank, queue, and bus rates allow it. For independent stages, the steady-state initiation interval is bounded below by the maximum of fetch, compute, and drain service intervals. Shared ports add arbitration and possible serialization. The first input load and final drain remain relevant for single-product latency. Bank-conflict stress includes strides sharing a divisor with bank count, alternating bursts, and a slow sink. It logs accepted bytes and queue occupancy in addition to stage waits.
+
+\subsection{Arithmetic, sparsity, and verification}
+A signed \(w\)-bit dot product with \(K\) terms needs \(1+\lceil\log_2(K\,2^{2(w-1)}+1)\rceil\) bits to cover the positive signed-extreme sum. Long inner dimensions use wider accumulation or explicit rescaling. INT8 and INT4 comparisons hold the error contract constant and report useful MACs per DSP with exact signed-lane cross-checks. The DSP48E2 has a \(27\times18\) signed multiplier and a 48-bit arithmetic path~\cite{dspguide}. Packing depends on operand sharing, sign correction, guard bits, and accumulation length. SIMD partitioning concerns the arithmetic path, and packed multiplication needs its own proof and test vectors~\cite{packing}. The comparison treats fabric routing and DSP cascades as separate conditions. FP16, BF16, and block floating-point formats use their own rounding, conversion, and accuracy contracts.
+
+The sparsity protocol compares dense execution, operand gating, and true skipping, using structured blocks and seeded unstructured densities. It reports metadata bytes, useful and executed MACs, decoder cycles, load imbalance, and switching activity. Zero-valued operands still exercise the dense RTL schedule in this study. Directed and randomized checks cover exact arithmetic, reset, back-to-back products, stalls crossing a tile boundary, context collisions, and output token conservation. For a finite sink fairness bound, an assertion checks eventual progress. GHDL and Questa provide the VHDL cross-check path. A Verilator comparison requires a supported translated netlist or a SystemVerilog implementation. Counter parity against captured events is an acceptance condition for cycle claims.
+
+\subsection{Timing, energy, and Pareto comparison}
+A multi-interface Roofline comparison uses a peak of \(2P^2 f\) arithmetic operations per second and the arithmetic intensity \(I_j=2MKN/V_j\) at interface \(j\), where \(V_j\) includes observed operands, partial sums, results, padding, and metadata at that interface. The throughput ceiling from interface \(j\) is \(b_j I_j\) for sustainable bandwidth \(b_j\)~\cite{roofline}. The comparison distinguishes boundary, partial-store, result, and PS-memory effects, and it reports compute and end-to-end coordinates separately.
+
+Board measurements use a full implementation with constrained I/O and a clock sweep at 100, 200, and 250 MHz. Each measured point records timing closure, sustained products per second, GMAC/s per DSP and per kLUT, and GMAC/s per allocated BRAM tile where applicable. Area-delay product uses a declared resource unit such as LUT-clocks. Activity-driven Vivado power estimates report SAIF coverage, clock, workload, and the static/dynamic split~\cite{power}. Energy \(E_{\mathrm{MAC}}\) in pJ per useful MAC scales the measured or estimated energy over the declared interval by \(10^{12}/(MKN)\) for one product. With two operations per MAC, efficiency is \(2000/E_{\mathrm{MAC}}\) GOP/J. Software setup, transfers, and board power use separately timed boundaries. Pareto comparisons hold workload, precision, device, and evidence class constant, with uncertainty from repeated hardware measurements.
+
+\section{Conclusion}
+The paired comparison identifies a concrete interface bottleneck. The \(8\times8\) grid takes the same \ResearchCompute{} compute clocks at full supply, while widening the banked result stream reduces complete-product latency to \ParallelTotal{} clocks. Serial banking isolates storage organization and contributes a synchronous prime clock. Fixed input partitioning exposes the effect of per-operand credits and can add holds even at ample aggregate capacity. These measurements establish a reproducible baseline for platform-level comparisons of tagged overlap, dataflow, precision, and memory service.
+
+\section*{Reproducibility}
+Run \texttt{make research} for the full paired RTL comparison and \texttt{make research-model} for the analytical schedules. The artifact contains per-case observations, the configuration manifest, the independent predictions, and a script that rebuilds the paper tables and figure. The archived OOC reports preserve the original hardware measurements. \url{https://github.com/OzPol/systolic-array-scaling/tree/future-research}
+
+\bibliographystyle{IEEEtran}
+\IEEEtriggeratref{29}
+\bibliography{research-references}
+\end{document}

@@ -40,6 +40,10 @@ place_design
 route_design
 report_utilization -file $out/util_impl.rpt
 report_timing_summary -file $out/timing_impl.rpt
+if {$top eq "systolic_core"} {
+    report_utilization -hierarchical -file $out/util_hierarchical_impl.rpt
+    report_timing -delay_type max -max_paths 20 -file $out/setup_paths_impl.rpt
+}
 report_drc -file $out/drc_impl.rpt
 report_methodology -file $out/methodology_impl.rpt
 check_timing -verbose -file $out/check_timing_impl.rpt

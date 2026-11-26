@@ -201,6 +201,10 @@ Download generated CSVs, provenance, logs, tables, figures, and replay files thr
 | [docs/review.md](docs/review.md) | Chronological development history and verification records |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Change scope, validation, and measurement integrity |
 
+## Research extension
+
+The [research workflow](research/) runs the paired banked-readout and operand-channel experiments. The [IEEE manuscript](deliverables/report/research-paper.pdf) reports the measured results and the rectangular dataflow models.
+
 ## Project documents
 
 - IEEE report: [PDF](deliverables/report/final-report.pdf) and [editable source](deliverables/report/final-report.tex).

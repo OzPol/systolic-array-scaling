@@ -29,3 +29,8 @@ research-quick:
 	$(PYTHON) -m research.run --sim $(SIM) --quick
 research-model:
 	$(PYTHON) -m research.run --model-only
+
+.PHONY: research-paper
+research-paper:
+	mkdir -p build/research-paper
+	cd deliverables/report && latexmk -pdf -interaction=nonstopmode -halt-on-error -outdir=../../build/research-paper research-paper.tex

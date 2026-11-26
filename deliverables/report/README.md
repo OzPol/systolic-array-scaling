@@ -19,3 +19,9 @@ python scripts/build_documents.py
 ```
 
 Outputs are `build/documents/final-report.pdf`, `presentation.pptx`, and `presentation.pdf`. The source can also be compiled directly from this directory. Compilation requires Tectonic or a complete pdfLaTeX installation with IEEEtran, TikZ, booktabs, and the report's font packages.
+
+## Research manuscript
+
+[Paper](research-paper.pdf) · [LaTeX source](research-paper.tex) · [IEEE references](research-references.bib)
+
+The extended study draws its result tables and figure from the [paired research sweep](../../results/research/). Run `make research-paper` from the repository root to compile it.
