@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "grids": [2, 4, 8],
+  "orders": [8, 16],
+  "input_words_per_cycle": [4, 8, 16],
+  "input_allocations": ["shared", "balanced", "a-quarter", "b-quarter"],
+  "storage": ["register", "banked"],
+  "lanes": [1, 2, 4, 8],
+  "release": ["wait-all", "early"],
+  "link_bits": [64, 128, 256],
+  "word_bits": [36, 64],
+  "fifo_bits": [512, 1024],
+  "traffic": [
+    {"name": "ready",          "process": "constant", "input_ready": 1.0,  "sink_ready": 1.0},
+    {"name": "iid-input75",    "process": "iid",      "input_ready": 0.75, "sink_ready": 1.0},
+    {"name": "burst-input75",  "process": "markov",   "input_ready": 0.75, "sink_ready": 1.0},
+    {"name": "iid-output75",   "process": "iid",      "input_ready": 1.0,  "sink_ready": 0.75},
+    {"name": "burst-output75", "process": "markov",   "input_ready": 1.0,  "sink_ready": 0.75},
+    {"name": "iid-both75",     "process": "iid",      "input_ready": 0.75, "sink_ready": 0.75},
+    {"name": "burst-both75",   "process": "markov",   "input_ready": 0.75, "sink_ready": 0.75},
+    {"name": "iid-both50",     "process": "iid",      "input_ready": 0.5,  "sink_ready": 0.5},
+    {"name": "burst-both50",   "process": "markov",   "input_ready": 0.5,  "sink_ready": 0.5}
+  ],
+  "mean_off_cycles": 4,
+  "trace_cycles": 16384,
+  "seed": 5764,
+  "rounds": 2,
+  "trials_per_round": 16,
+  "rtl_validation": {
+    "random_traces_per_layout": 2,
+    "max_workers": 8
+  },
+  "vivado": {
+    "part": "xck26-sfvc784-2LV-c",
+    "clock_ns": 10.0,
+    "reference_link_bits": 128,
+    "reference_word_bits": 36,
+    "reference_fifo_bits": 512,
+    "vary_link_packing_and_buffer_for": "banked-early-max-lanes"
+  }
+}

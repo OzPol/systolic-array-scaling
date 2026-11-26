@@ -15,7 +15,9 @@ entity result_banks is
     idx : in unsigned(8 downto 0);
     ready : in std_logic;
     valid : out std_logic;
-    data : out acc_array_t(0 to LANES-1)
+    data : out acc_array_t(0 to LANES-1);
+    read_limit : in natural range 0 to N*N := N*N;
+    read_event : out std_logic
   );
 end entity;
 
@@ -29,10 +31,13 @@ architecture rtl of result_banks is
   signal column_group : natural range 0 to P/LANES-1;
   signal write_addr, read_addr : natural range 0 to NT*NT-1 := 0;
   signal read_bank, active_bank : natural range 0 to P-1 := 0;
-  signal fetch, filled : std_logic := '0';
+  signal fetch, filled, end_of_row : std_logic := '0';
 begin
   write_addr <= to_integer(tile_row)*NT + to_integer(tile_col);
   valid <= readout and filled;
+  read_event <= fetch;
+  end_of_row <= '1' when filled = '1' and ready = '1' and
+    (to_integer(idx) + LANES) mod P = 0 else '0';
 
   process (all)
     variable next_slot : natural;
@@ -42,7 +47,7 @@ begin
     if readout = '1' then
       if filled = '0' then
         fetch <= '1';
-      elsif ready = '1' and next_slot < N*N - LANES and (next_slot + LANES) mod P = 0 then
+      elsif end_of_row = '1' and next_slot + LANES < read_limit then
         next_slot := next_slot + LANES;
         fetch <= '1';
       end if;
@@ -59,6 +64,8 @@ begin
       elsif fetch = '1' then
         filled <= '1';
         active_bank <= read_bank;
+      elsif end_of_row = '1' then
+        filled <= '0';
       end if;
     end if;
   end process;

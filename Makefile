@@ -34,3 +34,10 @@ research-model:
 research-paper:
 	mkdir -p build/research-paper
 	cd deliverables/report && latexmk -pdf -interaction=nonstopmode -halt-on-error -outdir=../../build/research-paper research-paper.tex
+
+HARDWARE ?= auto
+SEED ?=
+
+.PHONY: monte-carlo
+monte-carlo:
+	$(PYTHON) -m research.monte_carlo.run run --sim $(SIM) --hardware $(HARDWARE) $(if $(SEED),--seed $(SEED))

@@ -15,7 +15,7 @@ use ieee.numeric_std.all;
 use work.sys_pkg.all;
 
 entity input_stager is
-  generic (P : positive := 2; SPLIT_INPUT : boolean := false);
+  generic (P : positive := 2; SPLIT_INPUT, RUNTIME_SPLIT : boolean := false);
   port (
     clk, rst : in  std_logic;
     run      : in  std_logic;                     -- '1' while the controller is in the RUN state
@@ -30,7 +30,9 @@ entity input_stager is
     stall    : out std_logic;                     -- '1' = still waiting on words; grid holds
     got      : out std_logic_vector(0 to 2*P-1);  -- A bits then B bits
     budget_a : in  unsigned(4 downto 0) := (others => '0');
-    waiting  : out std_logic_vector(0 to 1)        -- A/B still pending after this clock's grants
+    waiting  : out std_logic_vector(0 to 1);       -- A/B pending after this clock's grants
+    service  : in  std_logic := '1';
+    accepted : out std_logic_vector(0 to 2*P-1)
   );
 end entity input_stager;
 
@@ -38,10 +40,13 @@ architecture rtl of input_stager is
   signal got_q    : std_logic_vector(0 to 2*P-1) := (others => '0');  -- register: words accepted on earlier cycles
   signal take     : std_logic_vector(0 to 2*P-1);                     -- wires: words accepted THIS cycle
   signal pending : std_logic_vector(0 to 1);
+  signal split : boolean;
   signal ok_i     : std_logic;                                        -- wire: every needed word is covered
   signal stage_a  : word_array_t(0 to P-1) := (others => (others => '0'));  -- registers holding accepted A words
   signal stage_b  : word_array_t(0 to P-1) := (others => (others => '0'));  -- registers holding accepted B words
 begin
+  split <= SPLIT_INPUT or (RUNTIME_SPLIT and budget_a /= 0);
+
   -- Choose which pending words are accepted this cycle (up to `budget`).
   -- Combinational process (process (all)): pure logic, no registers. The loop is
   -- unrolled into hardware; it's not run one iteration at a time.
@@ -53,14 +58,15 @@ begin
   begin
     need := need_a & need_b;
     left := to_integer(budget);
-    if SPLIT_INPUT then
+    if split then
       left := to_integer(budget_a);
     end if;
+    if service = '0' then left := 0; end if;
     tk    := (others => '0');
     waits := (others => '0');
     for i in 0 to 2*P-1 loop
-      if SPLIT_INPUT and i = P then
-        if budget > budget_a then
+      if split and i = P then
+        if service = '1' and budget > budget_a then
           left := to_integer(budget) - to_integer(budget_a);
         else
           left := 0;
@@ -83,6 +89,7 @@ begin
   complete <= ok_i and run;
   stall    <= (not ok_i) and run;
   got      <= got_q;
+  accepted <= take when run = '1' and rst = '0' else (others => '0');
   waiting  <= pending when run = '1' else "00";
 
   -- Words accepted earlier come from the staging registers; the rest bypass.
@@ -99,7 +106,7 @@ begin
       if rst = '1' then
         got_q <= (others => '0');
       elsif run = '1' then
-        assert not SPLIT_INPUT or (budget_a > 0 and budget_a < budget)
+        assert not split or (budget_a > 0 and budget_a < budget)
           report "split input requires positive A and B credits" severity failure;
         if ok_i = '1' then
           got_q <= (others => '0');          -- step done; next step starts empty

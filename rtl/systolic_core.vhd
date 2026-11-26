@@ -11,7 +11,10 @@ entity systolic_core is
     INSTR : boolean  := true;
     BANKED_RESULTS : boolean := false;
     LANES : positive := 1;
-    SPLIT_INPUT : boolean := false
+    SPLIT_INPUT : boolean := false;
+    RUNTIME_SPLIT : boolean := false;
+    EARLY_DRAIN : boolean := false;
+    REGISTER_READY_VALID : boolean := false
   );
   port (
     clk, rst, start : in  std_logic;
@@ -37,7 +40,11 @@ entity systolic_core is
     input_wait : out std_logic_vector(0 to 1);
     out_ready  : in std_logic := '1';
     out_group  : out acc_array_t(0 to LANES-1);
-    readout_active : out std_logic
+    readout_active : out std_logic;
+    input_service : in std_logic := '1';
+    input_accepted : out std_logic_vector(0 to 2*P-1);
+    release_limit : out natural range 0 to N*N;
+    capture_event, advance_event, bank_read_event : out std_logic
   );
 end entity systolic_core;
 
@@ -57,7 +64,9 @@ architecture rtl of systolic_core is
   signal tr, tc : unsigned(3 downto 0) := (others => '0');  -- current tile row / tile column
   signal rd_idx : unsigned(8 downto 0) := (others => '0');  -- which result word is being read out
 
-  signal readout, valid_i, accept_i : std_logic;
+  signal readout, valid_i, accept_i, bank_read : std_logic;
+  signal released, readable_words : natural range 0 to N*N := 0;
+  signal grants : std_logic_vector(0 to 2*P-1);
 
   signal need_a_i, need_b_i : std_logic_vector(0 to P-1);  -- internal copies of a_need / b_need
   signal run, clr           : std_logic;                   -- state decoded into single-bit controls
@@ -74,8 +83,8 @@ begin
   assert N mod P = 0 report "N must be divisible by P" severity failure;
   assert N <= 16 report "this RTL supports matrix orders up to 16" severity failure;
 
-  assert (BANKED_RESULTS and P mod LANES = 0) or (not BANKED_RESULTS and LANES = 1)
-    report "result width must divide P and requires banking when wider than one" severity failure;
+  assert P mod LANES = 0 and (LANES = 1 or BANKED_RESULTS or REGISTER_READY_VALID)
+    report "result width must divide P; the legacy register interface is serial" severity failure;
 
   -- Decode the state machine into control signals.
   run <= '1' when state = S_RUN     else '0';  -- streaming operands
@@ -89,14 +98,14 @@ begin
 
   -- Input stager: accepts operands (limited by budget) and says when the grid may advance.
   u_stager : entity work.input_stager
-    generic map (P => P, SPLIT_INPUT => SPLIT_INPUT)
+    generic map (P => P, SPLIT_INPUT => SPLIT_INPUT, RUNTIME_SPLIT => RUNTIME_SPLIT)
     port map (
       clk => clk, rst => rst, run => run, budget => budget,
       need_a => need_a_i, need_b => need_b_i,
       a_data => a_data, b_data => b_data,
       a_out => a_grid, b_out => b_grid,
       complete => complete, stall => stall, got => got,
-      budget_a => budget_a, waiting => input_wait);
+      budget_a => budget_a, waiting => input_wait, service => input_service, accepted => grants);
 
   -- The PE grid. It advances only when the stager says the step is complete (en => complete).
   -- The "need" bits double as the valid bits: data is real exactly when it was needed.
@@ -118,7 +127,11 @@ begin
         tr     <= (others => '0');
         tc     <= (others => '0');
         rd_idx <= (others => '0');
+        released <= 0;
       else
+        if accept_i = '1' and to_integer(rd_idx) < N*N - LANES then
+          rd_idx <= rd_idx + LANES;
+        end if;
         case state is
           -- Wait for start; then begin at tile (0,0), step 0.
           when S_IDLE | S_DONE =>
@@ -128,6 +141,7 @@ begin
               tr     <= (others => '0');
               tc     <= (others => '0');
               rd_idx <= (others => '0');
+              released <= 0;
             end if;
 
           -- Step through the tile. Only move to the next step when the stager is complete
@@ -148,6 +162,9 @@ begin
             t <= (others => '0');
             if to_integer(tc) = NT - 1 then
               tc <= (others => '0');
+              if EARLY_DRAIN or to_integer(tr) = NT - 1 then
+                released <= (to_integer(tr) + 1)*P*N;
+              end if;
               if to_integer(tr) = NT - 1 then
                 tr    <= (others => '0');
                 state <= S_READOUT;
@@ -161,19 +178,17 @@ begin
             end if;
 
           when S_READOUT =>
-            if accept_i = '1' then
-              if to_integer(rd_idx) = N*N - LANES then
-                state <= S_DONE;
-              else
-                rd_idx <= rd_idx + LANES;
-              end if;
+            if accept_i = '1' and to_integer(rd_idx) = N*N - LANES then
+              state <= S_DONE;
             end if;
         end case;
       end if;
     end if;
   end process;
 
-  readout <= '1' when state = S_READOUT else '0';
+  readable_words <= released when EARLY_DRAIN else N*N;
+  readout <= '1' when state = S_READOUT or
+    (EARLY_DRAIN and (state = S_RUN or state = S_CAPTURE) and to_integer(rd_idx) < released) else '0';
 
   serial_registers : if not BANKED_RESULTS generate
     type result_t is array (0 to N*N-1) of acc_t;
@@ -191,9 +206,12 @@ begin
         end if;
       end if;
     end process;
-    valid_i      <= readout;
-    accept_i     <= readout;
-    out_group(0) <= result(to_integer(rd_idx)) when readout = '1' else (others => '0');
+    valid_i  <= readout;
+    accept_i <= readout and out_ready when REGISTER_READY_VALID else readout;
+    bank_read <= '0';
+    lanes_out : for lane in 0 to LANES-1 generate
+      out_group(lane) <= result(to_integer(rd_idx) + lane) when readout = '1' else (others => '0');
+    end generate;
   end generate;
 
   banks : if BANKED_RESULTS generate
@@ -202,7 +220,7 @@ begin
       port map (
         clk => clk, rst => rst, capture => clr, tile_row => tr, tile_col => tc,
         tile => acc, readout => readout, idx => rd_idx, ready => out_ready,
-        valid => valid_i, data => out_group);
+        valid => valid_i, data => out_group, read_limit => readable_words, read_event => bank_read);
     accept_i <= valid_i and out_ready;
   end generate;
 
@@ -215,6 +233,12 @@ begin
   step_t   <= t;
   tile_row <= tr;
   tile_col <= tc;
+  input_accepted <= grants when INSTR else (others => '0');
+  release_limit  <= released when INSTR else 0;
+  capture_event  <= clr when INSTR else '0';
+  advance_event  <= complete when INSTR else '0';
+  bank_read_event <= bank_read when INSTR else '0';
+
   a_need   <= need_a_i;
   b_need   <= need_b_i;
 

@@ -36,3 +36,13 @@ python3 scripts/vivado/run.py --p 8 --n 16 --research register bank-serial bank-
 ```
 
 The runner compares three modes on the same experimental top with the same K26 device, synthesis options, and 10 ns internal constraint. Add `--split-input` for the fixed-credit circuit. Read utilization, hierarchical utilization, timing summaries, and setup paths in the per-mode directories before attributing area or slack to a module. This command requires Vivado and K26 device support. Board I/O, DMA, and board power use the separate protocol.
+
+## Monte Carlo ablation
+
+[Experiment matrix, metrics, and reproduction guide](monte_carlo/README.md).
+
+```bash
+make monte-carlo
+```
+
+The command runs the complete factorial, repeats the eight stochastic traffic profiles in two seeded rounds, checks the cycle model against RTL, and produces distributions, paired comparisons, and plots. Vivado runs the configured hardware matrix when present on PATH. The original paired sweep remains available through `make research`.
