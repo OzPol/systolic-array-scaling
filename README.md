@@ -170,6 +170,12 @@ The sheets cover both complete matrix workloads and all eighteen configurations.
 
 The saved study contains **144 passing simulation cases** and **three N=16 post-route FPGA implementations**. At N=16 and B=16, the 8×8 grid provides **9.806× compute speedup** over 2×2 and **3.874× complete-product speedup** after serial readout. All three FPGA builds meet the constrained internal 10 ns target. The largest grid minimizes latency; the smallest delivers the most useful work per DSP.
 
+| PE grid | Post-route LUTs | Flip-flops | DSPs | BRAM tiles | Setup slack |
+|---|---:|---:|---:|---:|---:|
+| 2×2 | 7,260 | 9,437 | 4 | 0 | +3.955 ns |
+| 4×4 | 11,488 | 9,505 | 16 | 0 | +3.786 ns |
+| 8×8 | 8,166 | 10,211 | 64 | 0 | +2.176 ns |
+
 ![Compute and readout-inclusive scaling](results/analysis/speedup.png)
 
 ![Measured FPGA resources](results/analysis/fpga_resources.png)

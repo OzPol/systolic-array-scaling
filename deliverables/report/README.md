@@ -1,8 +1,8 @@
 # Final report
 
-[final-report.pdf](final-report.pdf) and its editable [LaTeX source](final-report.tex) describe all eighteen simulation configurations and the three N=16 post-route FPGA implementations. The report covers architecture, verification, cycle accounting, scaling, throughput, resources, related work, and timing scope. Its appendix contains both complete activity atlases.
+[final-report.pdf](final-report.pdf) and its editable [LaTeX source](final-report.tex) describe all eighteen simulation configurations and the three N=16 post-route FPGA implementations. The report covers architecture, verification, cycle accounting, scaling, throughput, resources, related work, and timing scope. The [activity atlases](../../results/visualization/) cover all configurations.
 
-Tables and numerical macros come from `results/analysis/`. Comparisons use the matching 2×2 RTL configuration. The selected measurements are the original saved simulation and Vivado evidence. Report revisions remain in Git history under the same descriptive filename.
+Tables and numerical macros come from `results/analysis/`. Comparisons use the matching 2×2 RTL configuration. The selected measurements are the original saved simulation and Vivado evidence. The [extended report](archive/final-report-full.pdf) and its [LaTeX source](archive/final-report-full.tex) retain the additional figures and activity atlases.
 
 From the repository root:
 
