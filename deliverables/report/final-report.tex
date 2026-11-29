@@ -16,6 +16,8 @@
 \setlength{\dbltextfloatsep}{9pt plus 2pt minus 2pt}
 \begin{document}
 \maketitle
+\pagestyle{plain}
+\thispagestyle{plain}
 \begin{abstract}
 We evaluate an output-stationary VHDL matrix multiplier across three processing-element grids, two matrix orders, and three modeled operand-supply budgets. The study contains \SimulationCases{} passing numerical cases over \SimulationConfigurations{} configurations and \HardwareConfigurations{} post-route FPGA implementations for order-16 matrices. At full input supply, order-16 products require \ComputeLargeTwo{}, \ComputeLargeFour{}, and \ComputeLargeEight{} compute clocks on the three grids. The largest grid achieves a \WideSpeedup{}-fold compute speedup over the 2-by-2 grid using sixteen times as many PEs. Restricting its input budget to four words introduces \LimitedStalls{} stalls and raises compute latency to \LimitedCompute{} clocks. Useful utilization is \WideUtilization{}\% at full supply, reflecting finite-workload fill/drain and capture costs. Serial readout reduces the largest grid's complete-product speedup to \LargeEndSpeedup{}. All three FPGA implementations meet the constrained internal 10 ns target. The largest grid minimizes latency, while the smallest provides the highest useful throughput per DSP. These results quantify distinct limits from operand supply, finite-workload scheduling, and result delivery.
 \end{abstract}
@@ -33,11 +35,15 @@ At eight words per clock, the proposal predicts that the \(8\times8\) grid will 
 The design question matters when PE count is a resource decision. If the operand interface cannot feed a larger grid, its additional arithmetic units spend more time idle. Even under full supply, a fixed result interface can absorb much of the compute gain. We isolate these effects with a common RTL design, complete-product verification, and FPGA cost measurements. The input budget controls service at the RTL boundary.
 
 \section{Related Work}
-The TPU study shows why data delivery matters for systolic-array utilization~\cite{tpu}. SCALE-Sim models array shape, dataflow, and bandwidth at cycle granularity~\cite{scale}. Gemmini evaluates accelerator configurations in a full hardware/software stack~\cite{gemmini}. Scale-out Systolic Arrays studies array granularity and tiling across multiple pods~\cite{sosa}.
+The TPU study establishes a large matrix-multiply array as a practical inference substrate and shows the importance of data delivery to utilization~\cite{tpu}. SCALE-Sim exposes array shape, dataflow, and bandwidth parameters for cycle-level accelerator exploration~\cite{scale}. These studies motivate varying arithmetic capacity and operand supply together.
 
-SCALE-Sim v3 extends the simulator for end-to-end analysis~\cite{scalevthree}. SCALE-Sim TPU evaluates simulator predictions against TPU measurements~\cite{scaletpu}. We measure cycles in RTL for one grid at a time under controlled input budgets.
+Gemmini evaluates accelerator configurations within a complete hardware/software stack~\cite{gemmini}. Its scope includes effects that our isolated RTL experiment omits, including processor integration and software overhead. Scale-out Systolic Arrays studies array granularity, interconnect, and tiling across multiple pods~\cite{sosa}. Our experiment holds the dataflow and PE design fixed and varies only a small square grid, complete matrix workload, and modeled input supply.
 
-Prior FPGA studies examine DSP mapping in systolic matrix engines~\cite{dspopt} and transformer acceleration~\cite{fpgatransformer}. DiP introduces a diagonal-input dataflow~\cite{dip}. Pogue and Nicolici implement Strassen multiplication in multisystolic arrays~\cite{strassen}, and Palacios et al. co-design systolic arrays with structured pruning~\cite{sasp}. We hold the PE design, arithmetic, and output-stationary dataflow fixed to isolate the costs of grid scaling in a dense VHDL implementation.
+SCALE-Sim v3 extends cycle-level modeling to end-to-end analysis~\cite{scalevthree}, and SCALE-Sim TPU evaluates simulator predictions against TPU measurements~\cite{scaletpu}. Other work studies FPGA DSP mapping~\cite{dspopt}, transformer acceleration~\cite{fpgatransformer}, diagonal-input dataflow~\cite{dip}, and Strassen multisystolic designs~\cite{strassen}.
+
+Palacios et al. co-design systolic arrays with structured pruning for edge transformers, examining performance, hardware cost, and application accuracy~\cite{sasp}. Their results motivate examining costs alongside speedup. Their pruning-dependent scaling mechanism differs from our dense workload's input-supply, wavefront, capture, and readout costs; their ASIC area and energy values are not directly comparable with our FPGA resource counts.
+
+Consequently, the findings are specific to this controller, capture schedule, arithmetic width, and input interface. They provide an inspectable explanation of measured scaling rather than a new dataflow or a universal optimum array size.
 
 \section{Architecture and Implementation}
 \subsection{Dataflow and arithmetic}
@@ -104,7 +110,7 @@ The result store holds $36N^2$ bits. Matrix order sets its depth and the dimensi
 \subsection{Workloads and correctness}
 The Cartesian product contains \SimulationConfigurations{} simulation configurations. Each runs eight cases: zero, identity, two signed-extreme cases, mixed signs, and three fixed-seed random cases. A Python reference computes exact full-width matrix products. Canonical vector files and SHA-256 manifests identify the input bytes.
 
-We use the UF course guidance for QuestaSim and Vivado setup~\cite{uf-tools}. The QuestaSim 2026.2 sweep passes all \SimulationCases{} cases. A separate GHDL 5.0.1 sweep reproduces the counters and passes the same cases~\cite{ghdl}. The testbench checks every result word at full width, readout order, and the exact count of $N^3$ useful MACs. It also checks reported cycle counts against independent interface-clock observations. The analysis checks all configurations against the cycle model.
+The QuestaSim 2026.2 sweep passes all \SimulationCases{} cases. A separate GHDL 5.0.1 sweep reproduces the counters and passes the same cases~\cite{ghdl}. The testbench checks every result word at full width, readout order, and the exact count of $N^3$ useful MACs. It also checks reported cycle counts against independent interface-clock observations. The analysis checks all configurations against the cycle model.
 
 Directed regressions cover PE reset and clear, valid forwarding, global holds, partial input staging, and agreement between instrumented and synthesis-mode outputs in RTL simulation. The testbench also changes previously accepted inputs while a step remains incomplete, exercising retention in the stager. Recorded activity validates contiguous clocks, zero useful MACs during stalls, $N$ useful MACs per PE per tile, and complete tile counts across all eighteen configurations.
 
@@ -112,6 +118,13 @@ Directed regressions cover PE reset and clear, valid forwarding, global holds, p
 We synthesized, placed, and routed all three PE grids at $N=16$ with Vivado 2025.2.1, targeting the KV260's K26 FPGA (\texttt{xck26-sfvc784-2LV-c}). The builds use the same out-of-context flow, 10 ns clock constraint, single tool thread, default directives, and \texttt{INSTR=false}. Holding $N$ fixed gives each grid the same result-store depth and isolates the cost of grid scaling. The input budget is a runtime port, so each routed design supports all three input budgets. RTL cycle measurements cover both matrix orders. FPGA resource, timing, and clock-based throughput results are for $N=16$.
 
 Resource counts are read from the implementation reports~\cite{amd}. Setup and hold slack and unconstrained-internal-endpoint counts are checked alongside the numerical summaries. External input/output delays are unspecified in this OOC flow. The reported timing qualifies constrained internal paths; board interface timing and physical DRAM performance are outside the measurement boundary.
+
+\begin{table*}[t]
+\centering\small
+\caption{All eighteen simulation configurations. $C_c$ is compute latency, $C_t$ includes serial readout, and $S$ counts budget stalls. $S_c$/$S_t$ are speedups over the matching 2-by-2 grid; $\eta$ is PE-count scaling efficiency.}
+\input{\AnalysisPath/simulation_table.tex}
+\label{tab:sim}
+\end{table*}
 
 \section{Cycle Model and Metrics}
 Boundary step $t$ needs
@@ -137,13 +150,6 @@ For a fixed matrix size and budget, $S_c=C_c(P=2)/C_c(P)$, $S_t=C_t(P=2)/C_t(P)$
 
 At $f=100$ MHz, an implementation meeting internal setup and hold timing has conditional rates $fN^3/C_c$ MAC/s for compute, $fN^3/C_t$ MAC/s through readout, and $f/C_t$ complete products per second for the modeled interval. One MAC represents two arithmetic operations. The rates use simulated cycles and the timing-qualified clock.
 
-\begin{table*}[t]
-\centering\small
-\caption{All eighteen simulation configurations. $C_c$ is compute latency, $C_t$ includes serial readout, and $S$ counts budget stalls. $S_c$/$S_t$ are speedups over the matching 2-by-2 grid; $\eta$ is PE-count scaling efficiency.}
-\input{\AnalysisPath/simulation_table.tex}
-\label{tab:sim}
-\end{table*}
-
 \section{Simulation Results}
 \subsection{Matrix size and input supply}
 Table~\ref{tab:sim} and Fig.~\ref{fig:latency} compare the complete products at matching matrix inputs and budgets. At $B=8$, the $2\times2$ and $4\times4$ grids have zero budget stalls at both matrix orders. The $8\times8$ grid incurs 7 stalls at $N=8$ and 60 at $N=16$. This matches the proposal's prediction about which grids are bandwidth limited. At $B=16$ every grid has enough supply for its peak demand of $2P$ words per clock.
@@ -155,7 +161,7 @@ At $N=16,B=16$, the three grids take \ComputeLargeTwo{}, \ComputeLargeFour{}, an
 For $N=16,P=8$, reducing $B$ from sixteen to four increases compute latency from \WideCompute{} to \LimitedCompute{} clocks, with \LimitedStalls{} budget stalls and a \LimitedPenalty{}-fold latency penalty. Enabled-step and capture counts remain fixed, isolating the input-supply cost. Total stall counts also depend on tile count. At $N=16,B=4$, the $4\times4$ grid stalls for 15 clocks on each of 16 tiles, and the $8\times8$ grid stalls for 45 clocks on each of four tiles. The larger array has fewer total stalls (180 versus 240) and a greater stall fraction (59.2\% versus 39.5\% of compute clocks).
 
 \begin{figure*}[!t]
-\centering\includegraphics[width=.89\textwidth]{latency.png}
+\centering\includegraphics[width=.97\textwidth]{latency.png}
 \caption{Compute latency by PE grid and input budget for each matrix order. The panels use different clock scales. Table~\ref{tab:sim} gives the absolute values.}
 \label{fig:latency}
 \end{figure*}
@@ -166,7 +172,7 @@ At $N=16,P=8,B=16$, useful utilization is \WideUtilization{}\% (Fig.~\ref{fig:ut
 At $P=8,B=16$, increasing $N$ from 8 to 16 raises useful utilization from 34.8\% to \WideUtilization{}\%. The useful-equivalent work grows from 8 to 64 clocks, while fill/drain plus capture grows from 15 to 60 clocks. The longer inner dimension amortizes the structural overhead per tile. Scaling efficiency normalizes speedup against the $2\times2$ reference. Utilization measures the fraction of the candidate grid's own MAC capacity used.
 
 \begin{figure*}[!t]
-\centering\includegraphics[width=.89\textwidth]{utilization.png}
+\centering\includegraphics[width=.97\textwidth]{utilization.png}
 \caption{Useful PE utilization across all grids, matrix workloads, and input budgets. Both panels use a common percentage scale.}
 \label{fig:util}
 \end{figure*}
@@ -178,7 +184,6 @@ Table~\ref{tab:sim} reports compute and end-to-end speedup and scaling efficienc
 
 At $N=16,P=8,B=16$, readout accounts for $256/380=67.4\%$ of complete-product latency. At $N=8$ it accounts for $64/87=73.6\%$. As compute latency falls, a fixed-length serial result interface increasingly determines complete-product scaling.
 
-\clearpage
 \section{FPGA Implementation Results}
 Table~\ref{tab:fpga} compares the three routed order-16 builds. The simulation table gives the corresponding compute and readout-inclusive results for both workloads.
 
@@ -204,7 +209,9 @@ The complete order-16 result store contains $36N^2=9216$ bits and maps to regist
 
 All three implementations meet the constrained internal setup and hold requirements. Setup slack is \WNSLargeTwo{}, \WNSLargeFour{}, and \WNSLargeEight{} ns. The saved reports contain no unconstrained internal endpoints. The out-of-context reports qualify internal paths at 100 MHz. A maximum clock, external interface timing, and sustained board rates require separate measurements.
 
+\begin{samepage}
 Figure~\ref{fig:dsp} pairs order-16 throughput with the corresponding implemented DSP count. At full supply the three grids provide \DSPRateLargeTwo{}, \DSPRateLargeFour{}, and \DSPRateLargeEight{} useful MACs per clock per DSP. The largest array gives the shortest compute latency; the smallest provides the highest useful throughput per DSP across all three input budgets. At the 100 MHz target and full supply, the total-cycle rates correspond to approximately 67.9, 160.3, and 263.2 thousand complete products per second across the three grids. These rates describe the measured compute-plus-readout interval on the timing-qualified RTL architecture.
+\par\end{samepage}
 
 \begin{figure}[t]
 \centering\includegraphics[width=.91\columnwidth]{throughput_vs_dsp.png}
@@ -212,6 +219,7 @@ Figure~\ref{fig:dsp} pairs order-16 throughput with the corresponding implemente
 \label{fig:dsp}
 \end{figure}
 
+\newpage
 \section{Discussion}
 The input budget at which stalls disappear rises with grid width. Once $B\geq 2P$, extra input capacity leaves the schedule unchanged, and finite wavefronts and tile capture account for the remaining compute overhead. The fixed-length serial readout reduces the full-product gains further. Across the tested sizes the largest grid minimizes complete-product latency, and the smallest performs the most useful work per DSP. This design provides a baseline for comparing banked result storage, wider readout, and operand-staging policies under matched workloads and FPGA constraints.
 
@@ -234,8 +242,8 @@ All three routed grids meet the internal 100 MHz target. At $N=16$ and full inpu
 \bibitem{dip} A. J. Abdelmaksoud, S. Agwa, and T. Prodromakis, ``DiP: A Scalable, Energy-Efficient Systolic Array for Matrix Multiplication Acceleration,'' \emph{IEEE Trans. Circuits Syst. I}, 2025, doi: \href{https://doi.org/10.1109/TCSI.2025.3591960}{10.1109/TCSI.2025.3591960}.
 \bibitem{strassen} T. E. Pogue and N. Nicolici, ``Strassen Multisystolic Array Hardware Architectures,'' \emph{IEEE Trans. Very Large Scale Integr. (VLSI) Syst.}, 2025, doi: \href{https://doi.org/10.1109/TVLSI.2025.3530785}{10.1109/TVLSI.2025.3530785}.
 \bibitem{sasp} P. Palacios, R. Medina, J.-L. Rouas, G. Ansaloni, and D. Atienza, ``Systolic Arrays and Structured Pruning Co-design for Efficient Transformers in Edge Systems,'' in \emph{GLSVLSI}, 2025, doi: 10.1145/3716368.3735158.
-\bibitem{uf-tools} University of Florida EEL5721, ``Reconfigurable Computing Course Documentation.'' [Online]. Available: \url{https://eel5721-reconfigurable-computing.github.io/documentation/}.
 \bibitem{ghdl} GHDL Project, ``Invoking GHDL.'' [Online]. Available: \url{https://ghdl.github.io/ghdl/using/InvokingGHDL.html}.
 \bibitem{amd} AMD, \emph{Vivado Design Suite User Guide: Design Analysis and Closure Techniques}, UG906, version 2025.2, ``Report Utilization.'' [Online]. Available: \url{https://docs.amd.com/r/2025.2-English/ug906-vivado-design-analysis/Report-Utilization}.
+\bibitem{uf-tools} University of Florida EEL5721, ``Reconfigurable Computing Course Documentation.'' [Online]. Available: \url{https://eel5721-reconfigurable-computing.github.io/documentation/}.
 \end{thebibliography}
 \end{document}
