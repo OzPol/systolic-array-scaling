@@ -29,7 +29,6 @@
 | [`3733d6f`](https://github.com/OzPol/systolic-array-scaling/commit/3733d6f) | OP | Pin the clean-environment dependency set and analysis provenance |
 | [`f17cf0f`](https://github.com/OzPol/systolic-array-scaling/commit/f17cf0f) | OP | Document installation, interfaces, CI, and reproducible experiments |
 | [`5e9ad38`](https://github.com/OzPol/systolic-array-scaling/commit/5e9ad38) | OP | Route legacy summarization through validated analysis |
-| [`4ca2014`](https://github.com/OzPol/systolic-array-scaling/commit/4ca2014) | OP | Add development review and completion documentation |
 | [`785b762`](https://github.com/OzPol/systolic-array-scaling/commit/785b762) | OP | Draft IEEE manuscript and five-minute video storyboard |
 | [`a6a3c5f`](https://github.com/OzPol/systolic-array-scaling/commit/a6a3c5f) | OP | Export and validate actual per-clock PE activity traces |
 | [`4d12c38`](https://github.com/OzPol/systolic-array-scaling/commit/4d12c38) | OP | Simplify project status and report wording |

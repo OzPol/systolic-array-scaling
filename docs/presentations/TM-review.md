@@ -12,7 +12,7 @@ Three presentation attachments were received for this review. Two existing repos
 | Repository copy: `docs/Group2_Systolic_Array_Premium.pptx` | 11 | All 11 slides | Byte-identical to the second attachment; [existing copy](../Group2_Systolic_Array_Premium.pptx) |
 | Historical repository copy: `docs/Systolic_Array_Premium_Group_2.pptx` at `8b8d7fb` | 31 | Main slides 1–10 | Byte-identical to the first attachment; [historical copy](https://github.com/OzPol/systolic-array-scaling/blob/8b8d7fb4fab549548667bfde6986b1b83437f35c/docs/Systolic_Array_Premium_Group_2.pptx) |
 
-This is a review of the three received attachments and the two matching repository copies. If two additional attachments are intended, they still need to be added to this comparison. The catalog numbers continue the repository's existing editions 01–03.
+This is a review of the three received attachments and the two matching repository copies. The catalog numbers continue the repository's existing editions 01–03.
 
 The TM-05 copy retains all speaker notes. An [unchanged text export of those notes](TM-05-speaker-notes.md) makes the narration readable without opening PowerPoint. The deck files are preserved as provided; the recommendations below are review findings rather than silent edits to Thomas's slides.
 
@@ -80,7 +80,7 @@ Slide 10's efficiency message is supported if “efficient” means useful throu
 
 ## Editability note
 
-The matrix equation on slide 3 of the recording presentation is a PNG image. The equation and example are mathematically correct, but this one object does not meet the requested native-equation editing requirement. It is retained in these archived originals. A future edited recording copy should convert it to Office Math or editable mathematical text.
+The matrix equation on slide 3 of the recording presentation is a PNG image. The equation and example are mathematically correct, but this one object does not meet the requested native-equation editing requirement. It is retained in these archived originals.
 
 ## Evidence
 
