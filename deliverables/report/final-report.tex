@@ -33,13 +33,11 @@ At eight words per clock, the proposal predicts that the \(8\times8\) grid will 
 The design question matters when PE count is a resource decision. If the operand interface cannot feed a larger grid, its additional arithmetic units spend more time idle. Even under full supply, a fixed result interface can absorb much of the compute gain. We isolate these effects with a common RTL design, complete-product verification, and FPGA cost measurements. The input budget controls service at the RTL boundary.
 
 \section{Related Work}
-The TPU study establishes a large matrix-multiply array as a practical inference substrate and shows the importance of data delivery to utilization~\cite{tpu}. SCALE-Sim exposes array shape, dataflow, and bandwidth parameters for cycle-level accelerator exploration~\cite{scale}. These studies motivate varying arithmetic capacity and operand supply together.
+The TPU study shows why data delivery matters for systolic-array utilization~\cite{tpu}. SCALE-Sim models array shape, dataflow, and bandwidth at cycle granularity~\cite{scale}. Gemmini evaluates accelerator configurations in a full hardware/software stack~\cite{gemmini}. Scale-out Systolic Arrays studies array granularity and tiling across multiple pods~\cite{sosa}.
 
-Gemmini evaluates accelerator configurations within a complete hardware/software stack~\cite{gemmini}. Its scope includes effects that our isolated RTL experiment omits, including processor integration and software overhead. Scale-out Systolic Arrays studies array granularity, interconnect, and tiling across multiple pods~\cite{sosa}. Our experiment holds the dataflow and PE design fixed and varies only a small square grid, complete matrix workload, and modeled input supply.
+SCALE-Sim v3 extends the simulator for end-to-end analysis~\cite{scalevthree}. SCALE-Sim TPU evaluates simulator predictions against TPU measurements~\cite{scaletpu}. We measure cycles in RTL for one grid at a time under controlled input budgets.
 
-Palacios et al. co-design systolic arrays with structured pruning for edge transformers, examining performance, hardware cost, and application accuracy~\cite{sasp}. Their results motivate examining costs alongside speedup. Their pruning-dependent scaling mechanism differs from our dense workload's input-supply, wavefront, capture, and readout costs; their ASIC area and energy values are not directly comparable with our FPGA resource counts.
-
-Consequently, the findings are specific to this controller, capture schedule, arithmetic width, and input interface. They provide an inspectable explanation of measured scaling rather than a new dataflow or a universal optimum array size.
+Prior FPGA studies examine DSP mapping in systolic matrix engines~\cite{dspopt} and transformer acceleration~\cite{fpgatransformer}. DiP introduces a diagonal-input dataflow~\cite{dip}. Pogue and Nicolici implement Strassen multiplication in multisystolic arrays~\cite{strassen}, and Palacios et al. co-design systolic arrays with structured pruning~\cite{sasp}. We hold the PE design, arithmetic, and output-stationary dataflow fixed to isolate the costs of grid scaling in a dense VHDL implementation.
 
 \section{Architecture and Implementation}
 \subsection{Dataflow and arithmetic}
@@ -106,7 +104,7 @@ The result store holds $36N^2$ bits. Matrix order sets its depth and the dimensi
 \subsection{Workloads and correctness}
 The Cartesian product contains \SimulationConfigurations{} simulation configurations. Each runs eight cases: zero, identity, two signed-extreme cases, mixed signs, and three fixed-seed random cases. A Python reference computes exact full-width matrix products. Canonical vector files and SHA-256 manifests identify the input bytes.
 
-The QuestaSim 2026.2 sweep passes all \SimulationCases{} cases. A separate GHDL 5.0.1 sweep reproduces the counters and passes the same cases~\cite{ghdl}. The testbench checks every result word at full width, readout order, and the exact count of $N^3$ useful MACs. It also checks reported cycle counts against independent interface-clock observations. The analysis checks all configurations against the cycle model.
+We use the UF course guidance for QuestaSim and Vivado setup~\cite{uf-tools}. The QuestaSim 2026.2 sweep passes all \SimulationCases{} cases. A separate GHDL 5.0.1 sweep reproduces the counters and passes the same cases~\cite{ghdl}. The testbench checks every result word at full width, readout order, and the exact count of $N^3$ useful MACs. It also checks reported cycle counts against independent interface-clock observations. The analysis checks all configurations against the cycle model.
 
 Directed regressions cover PE reset and clear, valid forwarding, global holds, partial input staging, and agreement between instrumented and synthesis-mode outputs in RTL simulation. The testbench also changes previously accepted inputs while a step remains incomplete, exercising retention in the stager. Recorded activity validates contiguous clocks, zero useful MACs during stalls, $N$ useful MACs per PE per tile, and complete tile counts across all eighteen configurations.
 
@@ -224,12 +222,19 @@ Fixed vectors, full measurement tables, Vivado reports, and the per-clock activi
 All three routed grids meet the internal 100 MHz target. At $N=16$ and full input supply, the $8\times8$ grid delivers \WideSpeedup{}-fold compute speedup and \LargeEndSpeedup{}-fold complete-product speedup over the $2\times2$ baseline with sixteen times the DSPs. Across the sweep, increasing grid size reduces latency with sublinear returns relative to PE count. Operand delivery sets the budget threshold for each grid, finite workloads limit utilization above that threshold, and serial readout limits the speedup of the complete product.
 
 \clearpage
-\begin{thebibliography}{8}
+\begin{thebibliography}{14}
 \bibitem{tpu} N. P. Jouppi et al., ``In-Datacenter Performance Analysis of a Tensor Processing Unit,'' in \emph{ISCA}, 2017, doi: 10.1145/3079856.3080246.
-\bibitem{scale} A. Samajdar, Y. Zhu, P. Whatmough, M. Mattina, and T. Krishna, ``SCALE-Sim: Systolic CNN Accelerator Simulator,'' arXiv:1811.02883, 2018.
-\bibitem{gemmini} H. Genc et al., ``Gemmini: Enabling Systematic Deep-Learning Architecture Evaluation via Full-Stack Integration,'' arXiv:1911.09925, 2019.
-\bibitem{sosa} A. C. Yuzuguler et al., ``Scale-out Systolic Arrays,'' arXiv:2203.11540, 2022.
+\bibitem{scale} A. Samajdar, Y. Zhu, P. Whatmough, M. Mattina, and T. Krishna, ``SCALE-Sim: Systolic CNN Accelerator Simulator,'' \href{https://arxiv.org/abs/1811.02883v2}{arXiv:1811.02883v2}, 2019.
+\bibitem{gemmini} H. Genc et al., ``Gemmini: Enabling Systematic Deep-Learning Architecture Evaluation via Full-Stack Integration,'' in \emph{DAC}, 2021, doi: \href{https://doi.org/10.1109/DAC18074.2021.9586216}{10.1109/DAC18074.2021.9586216}.
+\bibitem{sosa} A. C. Y\"uz\"ug\"uler et al., ``Scale-out Systolic Arrays,'' arXiv:2203.11540, 2022.
+\bibitem{scalevthree} R. Raj et al., ``SCALE-Sim v3: A Modular Cycle-Accurate Systolic Accelerator Simulator for End-to-End System Analysis,'' \href{https://arxiv.org/abs/2504.15377}{arXiv:2504.15377}, 2025.
+\bibitem{scaletpu} J. Dang et al., ``SCALE-Sim TPU: Validating and Extending SCALE-Sim for TPUs,'' \href{https://arxiv.org/abs/2603.22535}{arXiv:2603.22535}, 2026.
+\bibitem{dspopt} J. Li et al., ``Revealing Untapped DSP Optimization Potentials for FPGA-Based Systolic Matrix Engines,'' in \emph{FPL}, 2024. \href{https://arxiv.org/abs/2409.03508}{arXiv:2409.03508}.
+\bibitem{fpgatransformer} R. Li and S. Chen, ``Design and Implementation of an FPGA-Based Hardware Accelerator for Transformer,'' \href{https://arxiv.org/abs/2503.16731}{arXiv:2503.16731}, 2025.
+\bibitem{dip} A. J. Abdelmaksoud, S. Agwa, and T. Prodromakis, ``DiP: A Scalable, Energy-Efficient Systolic Array for Matrix Multiplication Acceleration,'' \emph{IEEE Trans. Circuits Syst. I}, 2025, doi: \href{https://doi.org/10.1109/TCSI.2025.3591960}{10.1109/TCSI.2025.3591960}.
+\bibitem{strassen} T. E. Pogue and N. Nicolici, ``Strassen Multisystolic Array Hardware Architectures,'' \emph{IEEE Trans. Very Large Scale Integr. (VLSI) Syst.}, 2025, doi: \href{https://doi.org/10.1109/TVLSI.2025.3530785}{10.1109/TVLSI.2025.3530785}.
 \bibitem{sasp} P. Palacios, R. Medina, J.-L. Rouas, G. Ansaloni, and D. Atienza, ``Systolic Arrays and Structured Pruning Co-design for Efficient Transformers in Edge Systems,'' in \emph{GLSVLSI}, 2025, doi: 10.1145/3716368.3735158.
+\bibitem{uf-tools} University of Florida EEL5721, ``Reconfigurable Computing Course Documentation.'' [Online]. Available: \url{https://eel5721-reconfigurable-computing.github.io/documentation/}.
 \bibitem{ghdl} GHDL Project, ``Invoking GHDL.'' [Online]. Available: \url{https://ghdl.github.io/ghdl/using/InvokingGHDL.html}.
 \bibitem{amd} AMD, \emph{Vivado Design Suite User Guide: Design Analysis and Closure Techniques}, UG906, version 2025.2, ``Report Utilization.'' [Online]. Available: \url{https://docs.amd.com/r/2025.2-English/ug906-vivado-design-analysis/Report-Utilization}.
 \end{thebibliography}
